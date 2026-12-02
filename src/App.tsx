@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -38,7 +38,7 @@ import {
   DEFAULT_QUESTIONS,
   MYSTERY_CARDS,
   SECRET_WORD,
-  VERTICAL_COLUMN,
+  calculateCrosswordGeometry,
   normalizeAnswer,
   validateQuestions,
   type MysteryCard,
@@ -93,6 +93,15 @@ const STORAGE_KEY = 'spotlight-effect-game-v1';
 const DEFAULT_NAMES: [string, string] = ['TEAM 1', 'TEAM 2'];
 const DEFAULT_SECONDS = 20;
 const STEAL_SECONDS = 10;
+
+type GameShellProps = { children: JSX.Element };
+const GameShellRendererContext = createContext<((props: GameShellProps) => JSX.Element) | null>(null);
+
+function GameShell({ children }: GameShellProps): JSX.Element {
+  const renderGameShell = useContext(GameShellRendererContext);
+  if (!renderGameShell) throw new Error('GameShell must be rendered inside App.');
+  return renderGameShell({ children });
+}
 
 function makeDeck(): MysteryCard[] {
   return [...MYSTERY_CARDS]
@@ -179,6 +188,7 @@ function App() {
   const [finalWinnerOverride, setFinalWinnerOverride] = useState<number | 'tie' | null>(null);
 
   const questionErrors = useMemo(() => validateQuestions(questions), [questions]);
+  const crosswordGeometry = useMemo(() => calculateCrosswordGeometry(questions), [questions]);
   const currentQuestion = state.currentQuestion === null ? null : questions[state.currentQuestion];
   const revealedCount = state.revealed.length;
   const canGuessSecret = revealedCount >= 7 && state.secretGuessBlockedTeam !== state.primaryTeam;
@@ -465,14 +475,14 @@ function App() {
   }
 
   function renderPhase(): JSX.Element {
-    if (state.phase === 'intro') return <IntroScreen onStart={() => setState((previous) => ({ ...previous, phase: 'setup' }))} />;
-    if (state.phase === 'setup') return <SetupScreen />;
-    if (state.phase === 'question') return <QuestionScreen />;
-    if (state.phase === 'fact') return <FactScreen />;
-    if (state.phase === 'mystery') return <MysteryScreen />;
-    if (state.phase === 'secret') return <SecretScreen />;
-    if (state.phase === 'final') return <FinalScreen />;
-    return <BoardScreen />;
+    if (state.phase === 'intro') return IntroScreen({ onStart: () => setState((previous) => ({ ...previous, phase: 'setup' })) });
+    if (state.phase === 'setup') return SetupScreen();
+    if (state.phase === 'question') return QuestionScreen();
+    if (state.phase === 'fact') return FactScreen();
+    if (state.phase === 'mystery') return MysteryScreen();
+    if (state.phase === 'secret') return SecretScreen();
+    if (state.phase === 'final') return FinalScreen();
+    return BoardScreen();
   }
 
   function IntroScreen({ onStart }: { onStart: () => void }): JSX.Element {
@@ -484,8 +494,8 @@ function App() {
         <div className="intro-content">
           <div className="eyebrow"><span className="eyebrow-line" /> CLASSROOM GAME SHOW <span className="eyebrow-line" /></div>
           <div className="spotlight-mark"><Sparkles size={18} /><span>SEASON 01</span><Sparkles size={18} /></div>
-          <h1>SPOTLIGHT<span>EFFECT</span></h1>
-          <p className="intro-subtitle">THE MYSTERY GAME SHOW</p>
+          <h1>MYSTERY<span>GRID</span></h1>
+          <p className="intro-subtitle">THE CLASSROOM CHALLENGE</p>
           <p className="intro-copy">15 questions. 2 teams. 1 secret word.</p>
           <button className="primary-button intro-button" onClick={onStart}><Play size={18} fill="currentColor" /> ENTER THE STAGE <ArrowRight size={18} /></button>
           <div className="intro-footer"><span>VIETNAMESE HIGH SCHOOL EDITION</span><span>•</span><span>TEACHER CONTROLLED</span></div>
@@ -499,7 +509,7 @@ function App() {
     return (
       <main className="setup-screen">
         <header className="setup-header">
-          <div><div className="mini-brand">SPOTLIGHT<span>EFFECT</span></div><p>TEACHER CONTROL ROOM <span>/</span> GAME SETUP</p></div>
+          <div><div className="mini-brand">MYSTERY<span>GRID</span></div><p>TEACHER CONTROL ROOM <span>/</span> GAME SETUP</p></div>
           <div className="setup-actions"><button className="ghost-button" onClick={() => setState((previous) => ({ ...previous, phase: 'intro' }))}><ArrowLeft size={16} /> BACK</button><button className="icon-button" onClick={() => setState((previous) => ({ ...previous, soundOn: !previous.soundOn }))}>{state.soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}</button></div>
         </header>
         <div className="setup-layout">
@@ -510,7 +520,7 @@ function App() {
             </div>
             <div className="section-heading questions-heading"><div><span className="section-kicker">02 / EDIT QUESTION DATABASE</span><h2>Crossword setup</h2></div><span className="muted-label">SECRET WORD <strong>{SECRET_WORD}</strong></span></div>
             <div className="setup-question-list">{questions.map((question, index) => <button className={`setup-question-tab ${setupRow === index ? 'selected' : ''} ${questionErrors.some((error) => error.startsWith(`Row ${index + 1}:`)) ? 'invalid' : ''}`} onClick={() => setSetupRow(index)} key={question.number}><span>{String(index + 1).padStart(2, '0')}</span><span>{question.category}</span><ChevronRight size={15} /></button>)}</div>
-            <div className="setup-preview-card"><div className="setup-preview-header"><span>COMPLETE CROSSWORD PREVIEW</span><span>SECRET COLUMN</span></div><div className="setup-preview-board">{questions.map((question, index) => { const answer = normalizeAnswer(question.answer); const start = Math.max(0, VERTICAL_COLUMN - question.intersectionPosition + 1); return <div className="setup-preview-row" key={question.number}><b>{String(index + 1).padStart(2, '0')}</b>{Array.from({ length: start }).map((_, empty) => <i className="setup-empty" key={`empty-${empty}`} />)}{answer.split('').map((letter, letterIndex) => <i className={letterIndex === question.intersectionPosition - 1 ? 'setup-intersection' : ''} key={`${letter}-${letterIndex}`}>{letter}</i>)}</div>; })}</div></div>
+            <div className="setup-preview-card"><div className="setup-preview-header"><span>COMPLETE CROSSWORD PREVIEW</span><span>SECRET COLUMN</span></div><div className="setup-preview-board">{questions.map((question, index) => { const answer = normalizeAnswer(question.answer); const rowGeometry = crosswordGeometry.rows[index]; return <div className="setup-preview-row" style={{ gridTemplateColumns: `25px repeat(${crosswordGeometry.columnCount}, 18px)` }} key={question.number}><b>{String(index + 1).padStart(2, '0')}</b>{answer.split('').map((letter, letterIndex) => <i className={letterIndex === rowGeometry.intersectionIndex ? 'setup-intersection' : ''} style={{ gridColumn: rowGeometry.rowStartColumn + letterIndex + 2 }} key={`${letter}-${letterIndex}`}>{letter}</i>)}</div>; })}</div></div>
           </section>
           <aside className="setup-editor">
             <div className="editor-header"><div><span className="section-kicker">QUESTION {String(setupRow + 1).padStart(2, '0')}</span><h3>{setupQuestion.category}</h3></div><Pencil size={18} /></div>
@@ -521,7 +531,7 @@ function App() {
               <label className="editor-field"><span>FUN FACT</span><textarea value={setupQuestion.funFact} onChange={(event) => updateQuestion(setupRow, 'funFact', event.target.value)} /></label>
               <label className="editor-field"><span>REFERENCE / SOURCE</span><input value={setupQuestion.source} onChange={(event) => updateQuestion(setupRow, 'source', event.target.value)} /></label>
               {setupQuestion.verification && <div className="warning-box"><ShieldAlert size={16} /><span>{setupQuestion.verification}</span></div>}
-              <div className="answer-preview"><span className="field-label">NORMALIZED PREVIEW</span><div className="preview-letters">{normalizeAnswer(setupQuestion.answer).split('').map((letter, index) => <span className={index === setupQuestion.intersectionPosition - 1 ? 'intersection-preview' : ''} key={`${letter}-${index}`}>{letter}</span>)}</div><p>Intersection letter: <strong>{normalizeAnswer(setupQuestion.answer)[setupQuestion.intersectionPosition - 1] || '—'}</strong> <span>• starts at column {Math.max(0, VERTICAL_COLUMN - setupQuestion.intersectionPosition + 1)}</span></p></div>
+              <div className="answer-preview"><span className="field-label">NORMALIZED PREVIEW</span><div className="preview-letters">{normalizeAnswer(setupQuestion.answer).split('').map((letter, index) => <span className={index === setupQuestion.intersectionPosition - 1 ? 'intersection-preview' : ''} key={`${letter}-${index}`}>{letter}</span>)}</div><p>Intersection letter: <strong>{normalizeAnswer(setupQuestion.answer)[setupQuestion.intersectionPosition - 1] || '—'}</strong> <span>• starts at column {crosswordGeometry.rows[setupRow].rowStartColumn + 1}</span></p></div>
             </div>
             {questionErrors.length > 0 && <div className="validation-errors"><ShieldAlert size={16} /><div>{questionErrors.slice(0, 3).map((error) => <p key={error}>{error}</p>)}</div></div>}
           </aside>
@@ -534,23 +544,23 @@ function App() {
   function Header(): JSX.Element {
     return (
       <header className="game-header">
-        <div className="brand-lockup"><div className="mini-brand">SPOTLIGHT<span>EFFECT</span></div><div className="live-pill"><span className="live-dot" /> LIVE CLASSROOM</div></div>
-        <div className="header-center"><span className="header-kicker">THE MYSTERY GAME SHOW</span><strong>{state.phase === 'board' ? 'CROSSWORD BOARD' : state.phase.toUpperCase()}</strong></div>
+        <div className="brand-lockup"><div className="mini-brand">MYSTERY<span>GRID</span></div><div className="live-pill"><span className="live-dot" /> LIVE CLASSROOM</div></div>
+        <div className="header-center"><span className="header-kicker">THE CLASSROOM CHALLENGE</span><strong>{state.phase === 'board' ? 'CROSSWORD BOARD' : state.phase.toUpperCase()}</strong></div>
         <div className="header-actions"><button className="header-tool" onClick={() => setState((previous) => ({ ...previous, soundOn: !previous.soundOn }))}>{state.soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}<span>SOUND</span></button><button className="header-tool" onClick={toggleFullscreen}><Maximize2 size={17} /><span>FULLSCREEN</span></button><button className="header-tool" onClick={() => setShowControl((visible) => !visible)}><Settings2 size={17} /><span>CONTROL</span></button></div>
       </header>
     );
   }
 
   function Scoreboard(): JSX.Element {
-    return <div className="scoreboard"><TeamScore team={0} active={state.primaryTeam === 0} /><div className="score-divider"><span>VS</span><i /></div><TeamScore team={1} active={state.primaryTeam === 1} /></div>;
+    return <div className="scoreboard">{TeamScore({ team: 0, active: state.primaryTeam === 0 })}<div className="score-divider"><span>VS</span><i /></div>{TeamScore({ team: 1, active: state.primaryTeam === 1 })}</div>;
   }
 
   function TeamScore({ team, active }: { team: number; active: boolean }): JSX.Element {
     return <div className={`team-score team-score-${team + 1} ${active ? 'active' : ''}`}><div className="score-team-meta"><span className="score-team-label">TEAM {team + 1}</span>{active && <span className="primary-badge"><Zap size={11} fill="currentColor" /> PRIMARY</span>}</div><div className="score-team-name">{state.teamNames[team]}</div><div className="score-value">{formatScore(state.scores[team])}</div><div className="streak-row"><Flame size={14} /> {state.streaks[team]} CORRECT STREAK</div></div>;
   }
 
-  function GameShell({ children }: { children: JSX.Element }): JSX.Element {
-    return <main className="game-shell"><Header /><Scoreboard />{children}<div className="game-footer"><span>QUESTIONS COMPLETED <strong>{state.completed.length}/15</strong></span><span className="footer-center"><span className="footer-dot" /> SECRET LETTERS <strong>{revealedCount}/15</strong></span><span>PRIMARY TURN <strong>{state.teamNames[state.primaryTeam]}</strong></span></div>{showControl && <ControlCenter />}{state.paused && <div className="pause-overlay"><div className="pause-card"><Pause size={28} /><span className="section-kicker">EMERGENCY PAUSE</span><h2>Stage is paused</h2><p>All timers are frozen. Resume when the room is ready.</p><button className="primary-button" onClick={() => setState((previous) => ({ ...previous, paused: false }))}><Play size={17} fill="currentColor" /> RESUME GAME</button></div></div>}</main>;
+  function renderGameShell({ children }: { children: JSX.Element }): JSX.Element {
+    return <main className="game-shell">{Header()}{Scoreboard()}{children}<div className="game-footer"><span>QUESTIONS COMPLETED <strong>{state.completed.length}/15</strong></span><span className="footer-center"><span className="footer-dot" /> SECRET LETTERS <strong>{revealedCount}/15</strong></span><span>PRIMARY TURN <strong>{state.teamNames[state.primaryTeam]}</strong></span></div>{showControl && ControlCenter()}{state.paused && <div className="pause-overlay"><div className="pause-card"><Pause size={28} /><span className="section-kicker">EMERGENCY PAUSE</span><h2>Stage is paused</h2><p>All timers are frozen. Resume when the room is ready.</p><button className="primary-button" onClick={() => setState((previous) => ({ ...previous, paused: false }))}><Play size={17} fill="currentColor" /> RESUME GAME</button></div></div>}</main>;
   }
 
   function BoardScreen(): JSX.Element {
@@ -558,7 +568,51 @@ function App() {
   }
 
   function CrosswordBoard(): JSX.Element {
-    return <div className="crossword-board"><div className="board-column-guide" style={{ gridColumn: VERTICAL_COLUMN + 1 }} />{questions.map((question, index) => { const answer = normalizeAnswer(question.answer); const start = Math.max(0, VERTICAL_COLUMN - question.intersectionPosition + 1); const solved = state.revealed.includes(index); const failed = state.completed.includes(index) && !solved; const isActive = state.currentQuestion === index; return <button className={`crossword-row ${solved ? 'solved' : ''} ${failed ? 'failed' : ''} ${isActive ? 'active' : ''}`} style={{ gridTemplateColumns: `repeat(${16}, minmax(0, 1fr))` }} onClick={() => selectQuestion(index)} disabled={state.completed.includes(index) || state.phase !== 'board' || state.paused} key={question.number}><span className="row-number">{String(index + 1).padStart(2, '0')}</span>{Array.from({ length: start }).map((_, empty) => <span className="empty-cell" key={`empty-${empty}`} />)}{answer.split('').map((letter, letterIndex) => <span className={`letter-cell ${letterIndex === question.intersectionPosition - 1 ? 'intersection-cell' : ''} ${letterIndex === question.intersectionPosition - 1 && solved ? 'intersection-revealed' : ''}`} key={`${letter}-${letterIndex}`}>{solved ? letter : letterIndex === question.intersectionPosition - 1 && state.revealed.includes(index) ? letter : ''}</span>)}{failed && <span className="failed-mark"><X size={13} /></span>}</button>; })}<div className="column-letter-stack">{SECRET_WORD.split('').map((letter, index) => <span className={state.revealed.includes(index) ? 'shown' : ''} key={letter + index}>{state.revealed.includes(index) ? letter : '·'}</span>)}</div></div>;
+    return (
+      <div className="crossword-board">
+        {questions.map((question, index) => {
+          const answer = normalizeAnswer(question.answer);
+          const rowGeometry = crosswordGeometry.rows[index];
+          const solved = state.revealed.includes(index);
+          const failed = state.completed.includes(index) && !solved;
+          const isActive = state.currentQuestion === index;
+          return (
+            <button
+              className={`crossword-row ${solved ? 'solved' : ''} ${failed ? 'failed' : ''} ${isActive ? 'active' : ''}`}
+              style={{ gridTemplateColumns: `repeat(${crosswordGeometry.columnCount}, 40px)` }}
+              onClick={() => selectQuestion(index)}
+              disabled={state.completed.includes(index) || state.phase !== 'board' || state.paused}
+              key={question.number}
+            >
+              <span className="row-number">{String(index + 1).padStart(2, '0')}</span>
+              {answer.split('').map((letter, letterIndex) => (
+                <span
+                  className={`letter-cell ${letterIndex === rowGeometry.intersectionIndex ? 'intersection-cell' : ''} ${letterIndex === rowGeometry.intersectionIndex && solved ? 'intersection-revealed' : ''}`}
+                  style={{ gridColumn: rowGeometry.rowStartColumn + letterIndex + 1 }}
+                  key={`${letter}-${letterIndex}`}
+                >
+                  {solved ? letter : letterIndex === rowGeometry.intersectionIndex && state.revealed.includes(index) ? letter : ''}
+                </span>
+              ))}
+              {failed && <span className="failed-mark"><X size={13} /></span>}
+            </button>
+          );
+        })}
+        <div
+          className="column-letter-stack"
+          style={{
+            left: `calc(var(--crossword-row-number-offset) + ${crosswordGeometry.secretColumnIndex * 43}px)`,
+            gridTemplateRows: `repeat(${questions.length}, 40px)`,
+          }}
+        >
+          {SECRET_WORD.split('').map((letter, index) => (
+            <span className={state.revealed.includes(index) ? 'shown' : ''} key={letter + index}>
+              {state.revealed.includes(index) ? letter : '·'}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
   }
 
   function QuestionScreen(): JSX.Element {
@@ -594,14 +648,14 @@ function App() {
   function FinalScreen(): JSX.Element {
     const naturalWinner: number | 'tie' = state.scores[0] === state.scores[1] ? 'tie' : state.scores[0] > state.scores[1] ? 0 : 1;
     const winner = finalWinnerOverride ?? naturalWinner;
-    return <main className="final-screen"><div className="confetti confetti-one" /><div className="confetti confetti-two" /><div className="final-top"><div className="mini-brand">SPOTLIGHT<span>EFFECT</span></div><span>FINAL SCOREBOARD</span><button className="icon-button" onClick={() => setState((previous) => ({ ...previous, soundOn: !previous.soundOn }))}>{state.soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}</button></div><div className="final-content"><div className="trophy-orbit"><div><Trophy size={44} /></div></div><span className="section-kicker">THE SPOTLIGHT FADES</span><h1>{winner === 'tie' ? 'TIE GAME' : <><span>{state.teamNames[winner]}</span><br />TAKES THE STAGE</>}</h1><p className="final-subtitle">A brilliant classroom round. Well played, everyone.</p><div className="final-scores"><TeamScore team={0} active={winner === 0} /><div className="final-vs">VS</div><TeamScore team={1} active={winner === 1} /></div><div className="final-stats"><span><strong>{state.completed.length}</strong> QUESTIONS COMPLETED</span><span><strong>{state.openedCards.length}</strong> MYSTERY CARDS OPENED</span><span><strong>{state.revealed.length}</strong> SECRET LETTERS REVEALED</span></div>{winner === 'tie' && <div className="final-tiebreak"><span>TEACHER TIEBREAKER</span><button onClick={() => setFinalWinnerOverride(0)}>{state.teamNames[0]} WINS</button><button onClick={() => setFinalWinnerOverride(1)}>{state.teamNames[1]} WINS</button></div>}<button className="primary-button" onClick={restartGame}><RotateCcw size={17} /> RESTART GAME</button></div></main>;
+    return <main className="final-screen"><div className="confetti confetti-one" /><div className="confetti confetti-two" /><div className="final-top"><div className="mini-brand">MYSTERY<span>GRID</span></div><span>FINAL SCOREBOARD</span><button className="icon-button" onClick={() => setState((previous) => ({ ...previous, soundOn: !previous.soundOn }))}>{state.soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}</button></div><div className="final-content"><div className="trophy-orbit"><div><Trophy size={44} /></div></div><span className="section-kicker">THE GRID IS COMPLETE</span><h1>{winner === 'tie' ? 'TIE GAME' : <><span>{state.teamNames[winner]}</span><br />TAKES THE STAGE</>}</h1><p className="final-subtitle">A brilliant classroom round. Well played, everyone.</p><div className="final-scores"><TeamScore team={0} active={winner === 0} /><div className="final-vs">VS</div><TeamScore team={1} active={winner === 1} /></div><div className="final-stats"><span><strong>{state.completed.length}</strong> QUESTIONS COMPLETED</span><span><strong>{state.openedCards.length}</strong> MYSTERY CARDS OPENED</span><span><strong>{state.revealed.length}</strong> SECRET LETTERS REVEALED</span></div>{winner === 'tie' && <div className="final-tiebreak"><span>TEACHER TIEBREAKER</span><button onClick={() => setFinalWinnerOverride(0)}>{state.teamNames[0]} WINS</button><button onClick={() => setFinalWinnerOverride(1)}>{state.teamNames[1]} WINS</button></div>}<button className="primary-button" onClick={restartGame}><RotateCcw size={17} /> RESTART GAME</button></div></main>;
   }
 
   function ControlCenter(): JSX.Element {
     return <div className="control-drawer"><div className="drawer-header"><div><span className="section-kicker">TEACHER ONLY</span><h2>SCORE CONTROL CENTER</h2></div><button className="icon-button" onClick={() => setShowControl(false)}><X size={18} /></button></div><div className="drawer-scroll"><div className="drawer-score-grid">{[0, 1].map((team) => <button className={adjustTeam === team ? 'selected' : ''} onClick={() => setAdjustTeam(team)} key={team}><span>TEAM {team + 1}</span><strong>{formatScore(state.scores[team])}</strong></button>)}</div><div className="adjust-mode-tabs"><button className={adjustMode === 'add' ? 'selected' : ''} onClick={() => setAdjustMode('add')}><Plus size={14} /> ADD</button><button className={adjustMode === 'subtract' ? 'selected' : ''} onClick={() => setAdjustMode('subtract')}><Minus size={14} /> SUBTRACT</button><button className={adjustMode === 'replace' ? 'selected' : ''} onClick={() => setAdjustMode('replace')}><Pencil size={14} /> REPLACE</button></div><label className="editor-field"><span>{adjustMode === 'replace' ? 'EXACT REPLACEMENT SCORE' : 'POINTS TO CHANGE'}</span><input type="number" min={0} value={adjustAmount} onChange={(event) => setAdjustAmount(event.target.value)} placeholder="0" /></label><label className="editor-field"><span>ADJUSTMENT REASON</span><input value={adjustReason} onChange={(event) => setAdjustReason(event.target.value)} /></label><button className="primary-button full-button" onClick={adjustScore}><Check size={16} /> APPLY TO {state.teamNames[adjustTeam]}</button><div className="drawer-actions"><button className="ghost-button" disabled={state.past.length === 0} onClick={undo}><Undo2 size={15} /> UNDO</button><button className="ghost-button" disabled={state.future.length === 0} onClick={redo}><RotateCw size={15} /> REDO</button><button className="ghost-button danger" onClick={() => setState((previous) => ({ ...previous, paused: !previous.paused }))}>{state.paused ? <Play size={15} /> : <Pause size={15} />} {state.paused ? 'RESUME' : 'EMERGENCY PAUSE'}</button></div><div className="transaction-list"><div className="transaction-heading"><span>TRANSACTION HISTORY</span><span>{state.scoreTransactions.length}</span></div>{state.scoreTransactions.length === 0 ? <p className="empty-history">No score adjustments yet.</p> : state.scoreTransactions.slice().reverse().map((transaction) => <div className="transaction" key={transaction.id}><div><strong>{state.teamNames[transaction.team]}</strong><span>{transaction.reason}</span></div><b className={transaction.change >= 0 ? 'positive' : 'negative'}>{transaction.change >= 0 ? '+' : ''}{transaction.change}</b></div>)}</div></div></div>;
   }
 
-  return state.phase === 'intro' || state.phase === 'setup' || state.phase === 'final' ? renderPhase() : renderPhase();
+  return <GameShellRendererContext.Provider value={renderGameShell}>{renderPhase()}</GameShellRendererContext.Provider>;
 }
 
 export default App;

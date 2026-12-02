@@ -22,6 +22,44 @@ export type MysteryCard = {
 export const SECRET_WORD = 'SPOTLIGHTEFFECT';
 export const VERTICAL_COLUMN = 4;
 
+export type CrosswordRowGeometry = {
+  intersectionIndex: number;
+  rowStartColumn: number;
+  intersectionColumn: number;
+  answerLength: number;
+};
+
+export type CrosswordGeometry = {
+  secretColumnIndex: number;
+  columnCount: number;
+  rows: CrosswordRowGeometry[];
+};
+
+export function calculateCrosswordGeometry(questions: Question[]): CrosswordGeometry {
+  const maxIntersectionIndex = questions.reduce((maximum, question) => {
+    const index = question.intersectionPosition - 1;
+    return Number.isInteger(index) && index >= 0 ? Math.max(maximum, index) : maximum;
+  }, 0);
+  const boardOffset = Math.max(0, maxIntersectionIndex - VERTICAL_COLUMN);
+  const secretColumnIndex = VERTICAL_COLUMN + boardOffset;
+  const rows = questions.map((question) => {
+    const selectedIndex = question.intersectionPosition - 1;
+    const intersectionIndex = Number.isFinite(selectedIndex) ? selectedIndex : 0;
+    const rowStartColumn = secretColumnIndex - intersectionIndex;
+    return {
+      intersectionIndex,
+      rowStartColumn,
+      intersectionColumn: rowStartColumn + intersectionIndex,
+      answerLength: normalizeAnswer(question.answer).length,
+    };
+  });
+  const columnCount = Math.max(
+    secretColumnIndex + 1,
+    ...rows.map((row) => row.rowStartColumn + row.answerLength),
+  );
+  return { secretColumnIndex, columnCount, rows };
+}
+
 export const DEFAULT_QUESTIONS: Question[] = [
   {
     number: 1,
@@ -188,11 +226,32 @@ export function validateQuestions(questions: Question[]): string[] {
   questions.forEach((question, index) => {
     const row = index + 1;
     const answer = normalizeAnswer(question.answer);
-    const position = question.intersectionPosition;
-    const secretLetter = SECRET_WORD[index];
     if (!answer) errors.push(`Row ${row}: answer cannot be empty.`);
-    if (position < 1 || position > answer.length) errors.push(`Row ${row}: intersection position must be between 1 and ${answer.length || 1}.`);
-    if (answer[position - 1] !== secretLetter) errors.push(`Row ${row}: position ${position} gives “${answer[position - 1] ?? '—'}”, but the secret letter is “${secretLetter}”.`);
+  });
+  errors.push(...validateCrosswordGeometry(questions));
+  return errors;
+}
+
+export function validateCrosswordGeometry(questions: Question[]): string[] {
+  const geometry = calculateCrosswordGeometry(questions);
+  const errors: string[] = [];
+  questions.forEach((question, index) => {
+    const row = index + 1;
+    const answer = normalizeAnswer(question.answer);
+    const position = question.intersectionPosition;
+    const intersectionIndex = position - 1;
+    const secretLetter = SECRET_WORD[index];
+    const rowGeometry = geometry.rows[index];
+
+    if (!Number.isInteger(position) || position < 1 || position > answer.length) {
+      errors.push(`Row ${row}: intersection position must be between 1 and ${answer.length || 1}.`);
+    }
+    if (answer[intersectionIndex] !== secretLetter) {
+      errors.push(`Row ${row}: position ${position} gives “${answer[intersectionIndex] ?? '—'}”, but the secret letter is “${secretLetter}”.`);
+    }
+    if (rowGeometry.intersectionColumn !== geometry.secretColumnIndex) {
+      errors.push(`Row ${row}: intersection does not align with the secret column.`);
+    }
   });
   return errors;
 }
